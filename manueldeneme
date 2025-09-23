@@ -1,0 +1,117 @@
+HÜCRE 1 -github işlemi gerekçe hücreleri hariç-
+
+import os
+import cv2
+import torch
+from torch.utils.data import Dataset, DataLoader
+import numpy as np
+from sklearn.preprocessing import LabelEncoder
+
+base_dir = "/kaggle/input/deepfake-and-real-images-custom"
+
+
+class ImageDataset(Dataset):
+    def __init__(self, folder, transform=None):
+        self.images = []
+        self.labels = []
+        self.transform = transform
+        
+        
+        for label in os.listdir(folder):
+            label_path = os.path.join(folder, label)
+            if not os.path.isdir(label_path):
+                continue
+            for img_file in os.listdir(label_path):
+                img_path = os.path.join(label_path, img_file)
+                img = cv2.imread(img_path)
+                if img is None:
+                    continue
+                img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)  # RGB formatına çevir
+                img = cv2.resize(img, (128,128))
+                self.images.append(img)
+                self.labels.append(label)
+        
+        
+        self.images = np.array(self.images)
+        self.labels = np.array(self.labels)
+        
+        
+        self.le = LabelEncoder()
+        self.labels = self.le.fit_transform(self.labels)
+
+    def __len__(self):
+        return len(self.images)
+    
+    def __getitem__(self, idx):
+        image = self.images[idx] / 255.0  # 0-1 aralığına normalize
+        image = torch.tensor(image, dtype=torch.float32).permute(2,0,1)  # HWC → CHW
+        label = torch.tensor(self.labels[idx], dtype=torch.long)
+        return image, label
+
+
+train_dataset = ImageDataset(os.path.join(base_dir, "Train"))
+val_dataset   = ImageDataset(os.path.join(base_dir, "Validation"))
+test_dataset  = ImageDataset(os.path.join(base_dir, "Test"))
+
+
+train_loader = DataLoader(train_dataset, batch_size=32, shuffle=True)
+val_loader   = DataLoader(val_dataset, batch_size=32, shuffle=False)
+test_loader  = DataLoader(test_dataset, batch_size=32, shuffle=False)
+
+print("Train size:", len(train_dataset))
+print("Validation size:", len(val_dataset))
+print("Test size:", len(test_dataset))
+/////////////////////////////////////////////////
+SONUC:
+Train size: 140002
+Validation size: 39428
+Test size: 10905
+
+SORUM: BU SONUCU YORUMLAR MISIN VE EK OLARAK BEN BU HÜCREYİ DAHA ÖNCE DE ÇALIŞTIRDIM YİNE AYNI SONUCU VERDİ VE BEKLEDİM. aynı hücr eolmasın rapmen tekrar çalıştırdığımda (kodda değişiklik yok) neden tekara uzun süre bekliyorum
+
+CEVAP:++++++ Tekrar tekrar dataset oluşturmak yerine:
+Bir kere çalıştır → sonra aynı train_loader, val_loader, test_loader kullan.
+Dataset’i kaydetmek / cachelemek:
+torch.save(train_dataset, "train_dataset.pt") ile bir kere kaydedip
+Sonraki çalıştırmalarda torch.load("train_dataset.pt") ile direkt yükleyebilirsin.
+Küçük batch ile test:
+Örnekleme veya debug için sadece küçük bir subset kullan → hızlı test.+++++++++++
+
+HUCRE 2
+import matplotlib.pyplot as plt
+
+images, labels = next(iter(train_loader))
+
+plt.figure(figsize=(10,5))
+for i in range(6):
+    plt.subplot(2,3,i+1)
+    
+    img = images[i].permute(1,2,0).numpy()
+    plt.imshow(img)
+    plt.title(labels[i].item())
+    plt.axis('off')
+
+plt.suptitle("Train Setinden Örnek Görseller (DataLoader)", fontsize=16)
+plt.tight_layout()
+plt.show()
+///////////////////////////////////////////////////////
+SONUC: Uzerinde 0 ya da 1 yazan 6 adet görsel
+SORUM: bu hücreyi tekrar çalıştırırsam aynı görseller mi çıkar
+CEVAP:++++++ shuffle=True → her iterasyonda veri seti karıştırılır
+next(iter(train_loader)) → train setinden ilk batch’i alır
+Yani her çalıştırmada farklı bir batch gelebilir → farklı 6 görsel görürsün
+
+HUCRE 3
+images, labels = next(iter(train_loader))
+print("Train batch min/max:", images.min().item(), images.max().item())
+images, labels = next(iter(val_loader))
+print("Validation batch min/max:", images.min().item(), images.max().item())
+images, labels = next(iter(test_loader))
+print("Test batch min/max:", images.min().item(), images.max().item())
+
+CIKTI: Train batch min/max: 0.0 1.0
+       Validation batch min/max: 0.0 1.0
+      Test batch min/max: 0.0 1.0
+
+
+
